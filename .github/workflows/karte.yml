@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'   # Planetiler verlangt seit Ende 2026 mindestens 25
       - name: Werkzeuge
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool

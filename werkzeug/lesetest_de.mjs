@@ -102,7 +102,7 @@ function ebenen(u8){ const n=[]; let p=0; const rv=()=>{ let v=0,f=1,b; do{ b=u8
   while(p<u8.length){ const k=rv(), feld=k>>3, typ=k&7; if(typ===2){ const l=rv(); if(feld===3){ const sub=u8.subarray(p,p+l); let q=0; const rv2=()=>{ let v=0,f=1,b; do{ b=sub[q++]; v+=(b&0x7f)*f; f*=128; }while(b&0x80); return v; }; while(q<sub.length){ const k2=rv2(); if((k2&7)===2){ const l2=rv2(); if((k2>>3)===1){ n.push(new TextDecoder().decode(sub.subarray(q,q+l2))); break; } q+=l2; } else if((k2&7)===0) rv2(); else break; } } p+=l; } else if(typ===0) rv(); else break; }
   return n; }
 const ORDNER = process.argv[2], PROBE = !!process.argv[3];
-// kleiner Server mit Teilabrufen (Range), wie ihn GitHub Pages oder R2 liefern
+// kleiner Server mit Teilabrufen (Range), wie ihn GitHub Pages oder ein S3-Speicher liefern
 const srv = http.createServer((q, a)=>{
   const f = path.join(ORDNER, decodeURIComponent(q.url.split('?')[0])); if(!fs.existsSync(f)){ a.writeHead(404); return a.end(); }
   const m = /bytes=(\d+)-(\d+)/.exec(q.headers.range || '');

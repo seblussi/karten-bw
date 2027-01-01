@@ -1,6 +1,6 @@
 # Baut die Vektorkarte fuer ganz Deutschland plus ca. 30 km Rand (Schema OpenMapTiles, wie OpenFreeMap) aus den
-# OpenStreetMap-Rohdaten von Geofabrik (ODbL). GitHub Pages ist dafuer zu klein: Das Ergebnis geht nach Cloudflare R2,
-# sobald es eingerichtet ist (Variable R2_AN=1), sonst liegt es 14 Tage als Download am Lauf.
+# OpenStreetMap-Rohdaten von Geofabrik (ODbL). GitHub Pages ist dafuer zu klein: Das Ergebnis geht in einen S3-Speicher
+# in der EU (z. B. Hetzner), sobald er eingerichtet ist (Variable SPEICHER_AN=1), sonst liegt es 14 Tage als Download am Lauf.
 # Die BaWue-Karte (karte.yml) bleibt davon unberuehrt.
 name: Deutschlandkarte bauen
 on:
@@ -9,7 +9,7 @@ on:
     branches: [deutschland, deutschland-probe]   # -probe: nur Bremen, zum Testen des Ablaufs
     paths: ['.github/workflows/deutschland.yml', 'werkzeug/**']
   schedule:
-    - cron: '41 1 5 * *'   # monatlich am 5.; laeuft nur auf main und nur, wenn R2 eingerichtet ist
+    - cron: '41 1 5 * *'   # monatlich am 5.; laeuft nur auf main und nur, wenn der Speicher eingerichtet ist
 permissions:
   contents: read
 concurrency:
@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   bauen:
-    if: github.event_name != 'schedule' || vars.R2_AN == '1'
+    if: github.event_name != 'schedule' || vars.SPEICHER_AN == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     env:
@@ -76,22 +76,22 @@ jobs:
       - name: Lesetest mit dem Leser der App
         run: node werkzeug/lesetest_de.mjs aus/de/ $PROBE
       - uses: actions/upload-artifact@v4
-        if: vars.R2_AN != '1' && github.ref_name != 'deutschland-probe'
+        if: vars.SPEICHER_AN != '1' && github.ref_name != 'deutschland-probe'
         with:
           name: deutschlandkarte
           path: aus
           compression-level: 0
           retention-days: 14
-      - name: Nach Cloudflare R2
-        if: vars.R2_AN == '1' && github.ref_name != 'deutschland-probe'
+      - name: In den EU-Speicher (S3)
+        if: vars.SPEICHER_AN == '1' && github.ref_name != 'deutschland-probe'
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_KENNUNG }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_GEHEIMNIS }}
-          AWS_DEFAULT_REGION: auto
+          AWS_ACCESS_KEY_ID: ${{ secrets.SPEICHER_KENNUNG }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.SPEICHER_GEHEIMNIS }}
+          AWS_DEFAULT_REGION: ${{ vars.SPEICHER_REGION || 'auto' }}
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-          ENDE: ${{ vars.R2_ADRESSE }}
-          EIMER: ${{ vars.R2_EIMER }}
+          ENDE: ${{ vars.SPEICHER_ADRESSE }}
+          EIMER: ${{ vars.SPEICHER_EIMER }}
         run: |
           s3(){ aws s3 --endpoint-url "$ENDE" --only-show-errors "$@"; }
           s3 cp "aus/de/$STAND" "s3://$EIMER/de/$STAND" --recursive --cache-control 'public, max-age=31536000, immutable'
