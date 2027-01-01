@@ -1,4 +1,5 @@
 # Fertige Karte fuer die Ausgabe vorbereiten: ausgabe.py aus/de umriss.poly ziel/
+# Aufruf im Ablauf deutschland.yml, Auftrag "herausgeben"
 # Legt alle Teile mit Pruefsumme in einen Ordner und schreibt verzeichnis.json. "voll": Kacheln der Stufe 10, die ganz im Kartengebiet liegen --
 # nur dort nimmt der Server die eigene Karte; am Rand und in der Uebersicht kaeme sonst leeres Ausland.
 import hashlib, json, math, os, shutil, sys
