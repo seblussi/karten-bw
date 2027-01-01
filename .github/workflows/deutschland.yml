@@ -1,15 +1,14 @@
 # Baut die Vektorkarte fuer ganz Deutschland plus ca. 30 km Rand (Schema OpenMapTiles, wie OpenFreeMap) aus den
-# OpenStreetMap-Rohdaten von Geofabrik (ODbL). GitHub Pages ist dafuer zu klein: Das Ergebnis geht in einen S3-Speicher
-# in der EU (z. B. Hetzner), sobald er eingerichtet ist (Variable SPEICHER_AN=1), sonst liegt es 14 Tage als Download am Lauf.
+# OpenStreetMap-Rohdaten von Geofabrik (ODbL). GitHub Pages ist dafuer zu klein: Das Ergebnis wird als Release in Teilen ausgegeben.
 # Die BaWue-Karte (karte.yml) bleibt davon unberuehrt.
 name: Deutschlandkarte bauen
 on:
   workflow_dispatch:
   push:
-    branches: [deutschland, deutschland-probe]   # -probe: nur Bremen, zum Testen des Ablaufs
+    branches: [deutschland, deutschland-probe, deutschland-ausgabe]   # -probe: nur Bremen; -ausgabe: nur herausgeben
     paths: ['.github/workflows/deutschland.yml', 'werkzeug/**']
   schedule:
-    - cron: '41 1 5 * *'   # monatlich am 5.; laeuft nur auf main und nur, wenn der Speicher eingerichtet ist
+    - cron: '41 1 1,15 * *'   # zweimal im Monat (laeuft nur auf main)
 permissions:
   contents: read
 concurrency:
@@ -17,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   bauen:
-    if: github.event_name != 'schedule' || vars.SPEICHER_AN == '1'
+    if: github.ref_name != 'deutschland-ausgabe'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     env:
@@ -76,30 +75,36 @@ jobs:
       - name: Lesetest mit dem Leser der App
         run: node werkzeug/lesetest_de.mjs aus/de/ $PROBE
       - uses: actions/upload-artifact@v4
-        if: vars.SPEICHER_AN != '1' && github.ref_name != 'deutschland-probe'
+        if: github.ref_name != 'deutschland-probe'
         with:
           name: deutschlandkarte
           path: aus
           compression-level: 0
           retention-days: 14
-      - name: In den EU-Speicher (S3)
-        if: vars.SPEICHER_AN == '1' && github.ref_name != 'deutschland-probe'
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.SPEICHER_KENNUNG }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.SPEICHER_GEHEIMNIS }}
-          AWS_DEFAULT_REGION: ${{ vars.SPEICHER_REGION || 'auto' }}
-          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-          ENDE: ${{ vars.SPEICHER_ADRESSE }}
-          EIMER: ${{ vars.SPEICHER_EIMER }}
-        run: |
-          s3(){ aws s3 --endpoint-url "$ENDE" --only-show-errors "$@"; }
-          s3 cp "aus/de/$STAND" "s3://$EIMER/de/$STAND" --recursive --cache-control 'public, max-age=31536000, immutable'
-          s3 cp aus/de/LIZENZ.md "s3://$EIMER/de/LIZENZ.md" --content-type 'text/markdown; charset=utf-8'
-          # Verzeichnis zuletzt: erst jetzt sehen die Apps die neue Karte. Der vorige Stand bleibt fuer laufende Downloads liegen.
-          aws s3 --endpoint-url "$ENDE" cp "s3://$EIMER/de/verzeichnis.json" alt.json --only-show-errors || echo '{}' > alt.json
-          s3 cp aus/de/verzeichnis.json "s3://$EIMER/de/verzeichnis.json" --cache-control 'no-cache' --content-type application/json
-          ALT=$(python3 -c "import json;print(json.load(open('alt.json')).get('stand',''))")
-          for d in $(aws s3 --endpoint-url "$ENDE" ls "s3://$EIMER/de/" | awk '/PRE/{print $2}' | tr -d /); do
-            case "$d" in "$STAND"|"$ALT") ;; 20??-??-??) s3 rm "s3://$EIMER/de/$d" --recursive;; esac
-          done
+  # Ausgabe als Release dieses Repos (Teile mit Pruefsumme). Der DienstDoc-Server (Azure Frankfurt) holt sie sich von dort und prueft sie.
+  herausgeben:
+    needs: bauen
+    if: always() && (needs.bauen.result == 'success' || github.ref_name == 'deutschland-ausgabe') && github.ref_name != 'deutschland-probe'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LAUF: ${{ github.ref_name == 'deutschland-ausgabe' && '53197089004' || github.run_id }}   # -ausgabe: fertige Karte eines frueheren Laufs herausgeben
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-shapely
+          gh run download "$LAUF" -n deutschlandkarte -D aus
+          curl -fsSL --retry 3 -o land.poly https://download.geofabrik.de/europe/germany.poly
+          python3 werkzeug/umriss.py land.poly umriss.poly 25
+          python3 werkzeug/ausgabe.py aus/de umriss.poly fertig
+          cp LIZENZ.md fertig/
+          STAND=$(python3 -c "import json;print(json.load(open('fertig/verzeichnis.json'))['stand'])")
+          gh release delete "de-$STAND" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "de-$STAND" --draft --target "$GITHUB_SHA" --title "Deutschlandkarte $STAND" --notes-file LIZENZ.md
+          for f in fertig/*; do gh release upload "de-$STAND" "$f" || { sleep 20; gh release upload "de-$STAND" "$f" --clobber; }; done
+          gh release edit "de-$STAND" --draft=false --latest   # erst sichtbar, wenn alles da ist
+          gh release list --limit 20 --json tagName -q '.[].tagName' | { grep '^de-' || true; } | tail -n +3 | while read -r t; do gh release delete "$t" --yes --cleanup-tag; done
