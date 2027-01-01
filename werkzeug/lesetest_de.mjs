@@ -1,4 +1,5 @@
-// Prueft die gebaute Karte mit dem PMTiles-Leser der App: node lesetest_de.mjs ordner/ [1 = nur Bremen]
+// Prueft die gebaute Karte mit dem PMTiles-Leser der App: node lesetest_de.mjs ordner/ [1 = nur Bremen | bw = nur Baden-Wuerttemberg]
+// Umgebung VERGLEICH = Adresse der veroeffentlichten Karte: bricht ab, wenn die neue deutlich kleiner ist
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 // automatisch aus der App kopiert: PMTiles-Leser
 function kmLuftlinieEinfach(a, b){
@@ -101,7 +102,7 @@ async function vkHolen(url, ms){ const r = await fetch(url); if(!r.ok) throw new
 function ebenen(u8){ const n=[]; let p=0; const rv=()=>{ let v=0,f=1,b; do{ b=u8[p++]; v+=(b&0x7f)*f; f*=128; }while(b&0x80); return v; };
   while(p<u8.length){ const k=rv(), feld=k>>3, typ=k&7; if(typ===2){ const l=rv(); if(feld===3){ const sub=u8.subarray(p,p+l); let q=0; const rv2=()=>{ let v=0,f=1,b; do{ b=sub[q++]; v+=(b&0x7f)*f; f*=128; }while(b&0x80); return v; }; while(q<sub.length){ const k2=rv2(); if((k2&7)===2){ const l2=rv2(); if((k2>>3)===1){ n.push(new TextDecoder().decode(sub.subarray(q,q+l2))); break; } q+=l2; } else if((k2&7)===0) rv2(); else break; } } p+=l; } else if(typ===0) rv(); else break; }
   return n; }
-const ORDNER = process.argv[2], PROBE = !!process.argv[3];
+const ORDNER = process.argv[2], PROBE = process.argv[3] === '1', BW = process.argv[3] === 'bw';
 // kleiner Server mit Teilabrufen (Range), wie ihn GitHub Pages oder ein S3-Speicher liefern
 const srv = http.createServer((q, a)=>{
   const f = path.join(ORDNER, decodeURIComponent(q.url.split('?')[0])); if(!fs.existsSync(f)){ a.writeHead(404); return a.end(); }
@@ -109,7 +110,8 @@ const srv = http.createServer((q, a)=>{
   if(!m){ a.writeHead(200); return fs.createReadStream(f).pipe(a); }
   a.writeHead(206, { 'Content-Length': m[2] - m[1] + 1 }); fs.createReadStream(f, { start: +m[1], end: +m[2] }).pipe(a);
 });
-const ORTE = PROBE ? [['Bremen', 53.0758, 8.8072]] : [['Offenburg', 48.47, 7.94], ['Flensburg', 54.7837, 9.4360], ['Sylt', 54.9079, 8.3030], ['Ruegen', 54.3900, 13.5000],
+const ORTE = PROBE ? [['Bremen', 53.0758, 8.8072]] : BW ? [['Offenburg', 48.47, 7.94], ['Stuttgart', 48.7758, 9.1829], ['Mannheim', 49.4875, 8.4660], ['Konstanz', 47.6603, 9.1758], ['Ulm', 48.4011, 9.9876],
+  ['Freiburg', 47.9990, 7.8421], ['Heilbronn', 49.1427, 9.2109], ['Loerrach', 47.6156, 7.6614], ['Wertheim', 49.7590, 9.5170], ['Rand: Strassburg', 48.5734, 7.7521]] : [['Offenburg', 48.47, 7.94], ['Flensburg', 54.7837, 9.4360], ['Sylt', 54.9079, 8.3030], ['Ruegen', 54.3900, 13.5000],
   ['Berlin', 52.5200, 13.4050], ['Goerlitz', 51.1528, 14.9870], ['Dresden', 51.0504, 13.7373], ['Muenchen', 48.1372, 11.5756], ['Oberstdorf', 47.4099, 10.2797],
   ['Passau', 48.5740, 13.4600], ['Aachen', 50.7753, 6.0839], ['Koeln', 50.9375, 6.9603], ['Emden', 53.3670, 7.2070], ['Saarbruecken', 49.2402, 6.9969], ['Erfurt', 50.9787, 11.0328],
   ['Rand: Strassburg', 48.5734, 7.7521], ['Rand: Salzburg', 47.8095, 13.0550], ['Rand: Basel', 47.5596, 7.5886]];
@@ -124,6 +126,11 @@ srv.listen(0, async ()=>{
       const ok = ['transportation', 'building', 'housenumber'].every(k=> e.includes(k)); if(!ok) rot++;
       const zeile = []; for(const km of [30, 75]){ let b = 0; for(const [z, X, Y] of vkEigenKachelListe({ lat, lon }, km)){ const g = await pm.finde(vkPmtZxyId(z, X, Y)); if(g) b += g.len; } zeile.push(km + ' km ' + (b / 1048576).toFixed(0) + ' MB'); }
       console.log((ok ? 'ok ' : 'FEHLT ') + name + ': ' + (f ? f.len + ' B, ' : 'keine Kachel, ') + zeile.join(', ') + (ok ? '' : ' | ' + e.join(',')));
+    }
+    if(process.env.VERGLEICH){
+      const a = await fetch(process.env.VERGLEICH + 'verzeichnis.json?' + Date.now()).then((x)=> x.ok ? x.json() : null).catch(()=> null);
+      if(a && a.groesse && pm.v.groesse < a.groesse * 0.85){ console.log('::error::Neue Karte hat nur ' + Math.round(pm.v.groesse / a.groesse * 100) + ' % der bisherigen Groesse, wird nicht veroeffentlicht'); process.exit(1); }
+      console.log('Vergleich mit der bisherigen Karte: ' + (a && a.groesse ? Math.round(pm.v.groesse / a.groesse * 100) + ' %' : 'keine da'));
     }
     if(rot){ console.log('::error::' + rot + ' Orte unvollstaendig'); process.exit(1); }
     process.exit(0);

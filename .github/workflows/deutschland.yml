@@ -36,7 +36,7 @@ jobs:
       - name: Werkzeuge
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool python3-shapely
-          curl -fsSL -o planetiler.jar https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar
+          werkzeug/planetiler_holen.sh
           java -version 2>&1 | head -1
       - name: Umriss mit Rand
         run: |
@@ -51,7 +51,7 @@ jobs:
           done
           [ $fehlt = 0 ]
           mkdir -p roh
-          lade(){ curl -fsSL --retry 5 --retry-all-errors -C - -o "$2" "$G/$1-latest.osm.pbf"; ls -la "$2"; }
+          lade(){ werkzeug/osm_laden.sh "europe/$1" "$2"; }
           if [ -n "$PROBE" ]; then lade germany/bremen roh/land.osm.pbf; RAND=""; else lade germany roh/land.osm.pbf; fi
           for r in $RAND; do   # vom Nachbarland nur den Randstreifen behalten
             n=$(basename "$r"); lade "$r" neu.osm.pbf
