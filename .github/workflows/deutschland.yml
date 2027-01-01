@@ -96,11 +96,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq python3-shapely
           gh run download "$LAUF" -n deutschlandkarte -D aus
-          curl -fsSL --retry 3 -o land.poly https://download.geofabrik.de/europe/germany.poly
-          python3 werkzeug/umriss.py land.poly umriss.poly 25
-          python3 werkzeug/ausgabe.py aus/de umriss.poly fertig
+          python3 werkzeug/ausgabe.py aus/de fertig
           cp LIZENZ.md fertig/
           STAND=$(python3 -c "import json;print(json.load(open('fertig/verzeichnis.json'))['stand'])")
           gh release delete "de-$STAND" --yes --cleanup-tag 2>/dev/null || true
